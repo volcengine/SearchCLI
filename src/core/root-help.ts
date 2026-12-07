@@ -6,7 +6,6 @@ import {
   type HelpLine,
   withOpenApiReferenceHint,
 } from "./help-utils";
-import { isProjectFeatureEnabled } from "./feature-flags";
 
 const CORE_COMMANDS: HelpLine[] = [
   { text: "skill              Manage installable Viking skills" },
@@ -14,10 +13,6 @@ const CORE_COMMANDS: HelpLine[] = [
   { text: "llm                Manage LLM credentials for tuning" },
   { text: "doctor             Check auth, config, and local dependencies" },
 ];
-
-const PROJECT_COMMAND: HelpLine = {
-  text: "project            Create full-stack web projects",
-};
 
 const PRODUCT_COMMANDS: HelpLine[] = [
   {
@@ -38,11 +33,7 @@ const ADVANCED_COMMANDS: HelpLine[] = [
 ];
 
 export function printRootHelp(): void {
-  const projectEnabled = isProjectFeatureEnabled();
-  const coreCommands = renderHelpLines(
-    projectEnabled ? [...CORE_COMMANDS, PROJECT_COMMAND] : CORE_COMMANDS,
-    false,
-  ).join("\n  ");
+  const coreCommands = renderHelpLines(CORE_COMMANDS, false).join("\n  ");
   const productCommands = renderHelpLines(PRODUCT_COMMANDS, false).join("\n  ");
   const advancedCommands = renderHelpLines(ADVANCED_COMMANDS, false).join(
     "\n  ",
@@ -52,16 +43,10 @@ export function printRootHelp(): void {
     "vs dataset --help",
     "vs app --help",
     "vs connector --help",
-    ...(projectEnabled ? ["vs project --help"] : []),
     "vs skill --help",
     "vs auth --help",
     "vs llm --help",
   ];
-  const projectQuickStart = projectEnabled
-    ? `
-  Create a starter web project
-    vs project create demo --app-id <app> --features search,chat --search-scene-id <scene> --search-dataset-id <dataset>`
-    : "";
 
   console.log(withOpenApiReferenceHint(`SearchCLI
 
@@ -98,7 +83,6 @@ QUICK START
     vs search tune run --application-id <app> --dataset-id <dataset> --profile similarity-only
     vs search tune run --application-id <app> --resume-run-id <run-id>
     vs search tune apply --application-id <app> --run-id <run-id> --dry-run
-${projectQuickStart}
 
 CORE
   ${coreCommands}

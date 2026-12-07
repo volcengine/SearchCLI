@@ -3,7 +3,6 @@
 
 import './core/node-bootstrap';
 import { handle, run } from '@oclif/core';
-import { isProjectFeatureEnabled } from './core/feature-flags';
 import { printRootHelp } from './core/root-help';
 import { VERSION } from './version';
 import { runCliVersionPreflight, runVersionCheckCommand } from './app/version-commands';
@@ -18,9 +17,6 @@ async function main(): Promise<void> {
     await runVersionCheckCommand();
   } else if (command === '--version' || command === '-v' || command === 'version') {
     console.log(VERSION);
-  } else if (command === 'project' && !isProjectFeatureEnabled()) {
-    console.error('Unknown command: project');
-    process.exitCode = 1;
   } else {
     await runCliVersionPreflight();
     await run();
