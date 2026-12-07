@@ -76,7 +76,7 @@ async function main() {
 
 async function runCoreSuite() {
   await runTest('root-help', testRootHelp);
-  await runTest('project-feature-flag', testProjectFeatureFlag);
+  await runTest('project-command-removed', testProjectCommandRemoved);
   await runTest('skill-list', testSkillList);
   await runTest('skill-show', testSkillShow);
   await runTest('cli-version-check', testCliVersionCheck);
@@ -95,7 +95,6 @@ async function runCoreSuite() {
   await runTest('app-list-help', testAppListHelp);
   await runTest('dataset-list-help', testDatasetListHelp);
   await runTest('data-delete-mock', testDataDeleteMock);
-  await runTest('project-create-deploy', testProjectCreateDeploy);
   await runTest('config-summary-help', testConfigSummaryHelp);
   await runTest('high-risk-guards', testHighRiskGuards);
   await runTest('auth-import-env', testAuthImportEnv);
@@ -199,7 +198,6 @@ async function runCli(argv, options = {}) {
   const extraArgs = command.args ?? [];
   const env = {
     ...process.env,
-    VIKING_ENABLE_PROJECT: '0',
     VIKING_CLI_VERSION_URL: 'http://127.0.0.1:1/latest',
     ...options.env
   };
@@ -243,13 +241,27 @@ async function testRootHelp() {
   return `${command.prefix} --help`;
 }
 
-async function testProjectFeatureFlag() {
-  await assert.rejects(() => runCli(['project', '--help']), /Unknown command: project/);
-  const { stdout } = await runCli(['project', '--help'], {
-    env: { VIKING_ENABLE_PROJECT: '1' }
-  });
-  assert.match(stdout, /project create \[project-name\]/i);
-  return `VIKING_ENABLE_PROJECT=1 ${command.prefix} project --help`;
+async function testProjectCommandRemoved() {
+  for (const enabled of ['0', '1']) {
+    const env = { VIKING_ENABLE_PROJECT: enabled };
+    const { stdout } = await runCli(['--help'], { env });
+    assert.doesNotMatch(stdout, /\bproject\b/);
+    for (const argv of [
+      ['project', '--help'],
+      ['project', 'create', 'demo', '--app-id', 'app-1', '--features', 'chat'],
+      ['project', 'deploy'],
+      ['project', 'deploy', '--dry-run']
+    ]) {
+      await assert.rejects(
+        () => runCli(argv, { env }),
+        error => {
+          assert.match(error.stderr, /Unknown command: project|command project(?: [a-z]+)? not found/i);
+          return true;
+        }
+      );
+    }
+  }
+  return 'Project commands remain unavailable with the former feature flag disabled or enabled.';
 }
 
 async function testSkillList() {
@@ -262,7 +274,6 @@ async function testSkillList() {
     'vs-crawler',
     'vs-item-onboarding',
     'vs-product-qa',
-    'vs-project',
     'vs-recommend',
     'vs-search',
     'vs-search-tuning',
@@ -413,148 +424,6 @@ async function testDataDeleteMock() {
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
-}
-
-async function testProjectCreateDeploy() {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'viking-acceptance-project-'));
-  const featureEnv = { VIKING_ENABLE_PROJECT: '1' };
-  try {
-    const authEnv = {
-      ...featureEnv,
-      VIKING_API_KEY: 'secret-1',
-      VIKING_AK: '',
-      VIKING_SK: '',
-      VIKING_CREDENTIALS_STORE: 'file'
-    };
-    const { stdout } = await runCli([
-      'project',
-      'create',
-      'demo',
-      '--app-id',
-      'app-1',
-      '--features',
-      'chat',
-      '--json'
-    ], { cwd: workspace, env: authEnv });
-    const created = JSON.parse(stdout);
-    const projectDir = path.join(workspace, 'demo');
-    assert.equal(created.ok, true);
-    assert.equal(fs.realpathSync(created.result.projectDir), fs.realpathSync(projectDir));
-    assert.equal(fs.readFileSync(path.join(projectDir, '.viking'), 'utf8').trim(), 'templateVersion=2.1.0');
-    assert.match(fs.readFileSync(path.join(projectDir, '.env.local'), 'utf8'), /VIKING_API_KEY=secret-1/);
-    assert.match(fs.readFileSync(path.join(projectDir, '.gitignore'), 'utf8'), /\.env\.local/);
-    assert.match(fs.readFileSync(path.join(projectDir, '.gitignore'), 'utf8'), /\.iga\//);
-    assert.equal(fs.existsSync(path.join(projectDir, 'src/app/page.tsx')), true);
-    assert.equal(fs.existsSync(path.join(projectDir, 'src/app/api/chat/route.ts')), true);
-    assert.equal(fs.existsSync(path.join(projectDir, 'apps')), false);
-    const generatedPackage = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
-    assert.match(generatedPackage.dependencies.next, /^\^16\./);
-    assert.match(generatedPackage.dependencies['@volcengine/search-sdk-js'], /^\^0\.7\./);
-    assert.equal(generatedPackage.dependencies['@volcengine/search-node'], undefined);
-    assert.equal(generatedPackage.dependencies.express, undefined);
-    assert.equal(generatedPackage.devDependencies?.vite, undefined);
-    assert.equal(fs.existsSync(path.join(projectDir, 'wrangler.jsonc')), false);
-    assert.equal(fs.existsSync(path.join(projectDir, 'src/app/api/cloudflare.ts')), false);
-    assert.doesNotMatch(fs.readFileSync(path.join(projectDir, '.gitignore'), 'utf8'), /wrangler/i);
-    assert.doesNotMatch(fs.readFileSync(path.join(projectDir, 'README.md'), 'utf8'), /cloudflare|wrangler/i);
-    assert.match(fs.readFileSync(path.join(projectDir, 'README.md'), 'utf8'), /vs project deploy/i);
-    assert.deepEqual(created.result.nextSteps, [
-      'cd demo',
-      'npm install',
-      'npm run dev',
-      'npm run build',
-      'vs project deploy'
-    ]);
-    assert.doesNotMatch(stdout, /secret-1/);
-
-    const fakeBin = path.join(workspace, 'bin');
-    const npmLog = path.join(workspace, 'npm-calls.jsonl');
-    const npxLog = path.join(workspace, 'npx-calls.jsonl');
-    fs.mkdirSync(fakeBin);
-    writeExecutable(path.join(fakeBin, 'npm'), `#!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.NPM_CALL_LOG, JSON.stringify(args) + '\\n');
-if (args[0] === 'install') fs.mkdirSync(path.join(process.cwd(), 'node_modules'));
-`);
-    writeExecutable(path.join(fakeBin, 'npx'), `#!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.NPX_CALL_LOG, JSON.stringify(args) + '\\n');
-if (args.includes('link')) {
-  fs.mkdirSync(path.join(process.cwd(), '.iga'), { recursive: true });
-  fs.writeFileSync(
-    path.join(process.cwd(), '.iga', 'project.json'),
-    JSON.stringify({ projectId: 'project-1' })
-  );
-}
-if (args.includes('env') && args.includes('list')) {
-  console.log(JSON.stringify({
-    status: 'success',
-    command: 'env.list',
-    env: [{ key: 'VIKING_APP_ID' }, { key: 'OTHER_REMOTE_VARIABLE' }]
-  }));
-}
-if (args.includes('deploy')) {
-  console.log('Console     : https://console.volcengine.com/dcdn/pages/detail/project-1/deploy/deploy-1');
-  console.log('Preview URL : https://demo.preview.iga-pages.com');
-}
-`);
-
-    const deployEnv = {
-      ...featureEnv,
-      PATH: `${fakeBin}${path.delimiter}${process.env.PATH}`,
-      NPM_CALL_LOG: npmLog,
-      NPX_CALL_LOG: npxLog
-    };
-    const deployed = await runCli([
-      'project',
-      'deploy',
-      '--project-dir',
-      projectDir,
-      '--json'
-    ], { env: deployEnv });
-    const deployedPayload = JSON.parse(deployed.stdout);
-    assert.equal(deployedPayload.result.deploymentUrl, 'https://demo.preview.iga-pages.com');
-    assert.equal(
-      deployedPayload.result.consoleUrl,
-      'https://console.volcengine.com/dcdn/pages/detail/project-1/deploy/deploy-1'
-    );
-    assert.deepEqual(readJsonLines(npmLog), [['install'], ['run', 'build']]);
-    const deployNpxCalls = readJsonLines(npxLog);
-    assert.deepEqual(deployNpxCalls[0].slice(0, 4), [
-      '-y',
-      '@iga-pages/cli@latest',
-      'pages',
-      'link'
-    ]);
-    assert.equal(deployNpxCalls.some(call => call.includes('VIKING_API_KEY')), true);
-    assert.deepEqual(deployNpxCalls.at(-1), [
-      '-y',
-      '@iga-pages/cli@latest',
-      'pages',
-      'deploy'
-    ]);
-    assert.doesNotMatch(`${deployed.stdout}\n${deployed.stderr}`, /secret-1/);
-    return `${command.prefix} project create/deploy`;
-  } finally {
-    fs.rmSync(workspace, { recursive: true, force: true });
-  }
-}
-
-function writeExecutable(filePath, content) {
-  fs.writeFileSync(filePath, content);
-  fs.chmodSync(filePath, 0o755);
-}
-
-function readJsonLines(filePath) {
-  if (!fs.existsSync(filePath)) return [];
-  return fs.readFileSync(filePath, 'utf8')
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map(line => JSON.parse(line));
 }
 
 async function testSearchTuneHelp() {
