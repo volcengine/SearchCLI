@@ -849,13 +849,14 @@ async function materializeSourceItemLabels(input: {
         itemViewHash,
         judgeProfileHash: input.judgeProfileHash
       });
+      const grade = sourceItemIds.has(String(item.id)) ? 3 : 0;
       const existingLabel = input.labelsUsed.get(cacheKey) ?? input.cachedLabels.get(cacheKey);
-      if (existingLabel) {
+      // Reference labels may change between runs even when the query and item do not.
+      if (existingLabel && existingLabel.grade === grade) {
         input.labelsUsed.set(existingLabel.cache_key, existingLabel);
         cacheHits += 1;
         continue;
       }
-      const relevant = sourceItemIds.has(String(item.id));
       const label: JudgeLabel = {
         cache_key: cacheKey,
         dataset_id: input.datasetId,
@@ -865,9 +866,9 @@ async function materializeSourceItemLabels(input: {
         judge_profile_hash: input.judgeProfileHash,
         query_text: ranking.queryText,
         item_view: itemView,
-        grade: relevant ? 3 : 0,
+        grade,
         confidence: 1,
-        reason: relevant ? 'Item id matched query sourceItemIds.' : 'Item id did not match query sourceItemIds.',
+        reason: grade === 3 ? 'Item id matched query sourceItemIds.' : 'Item id did not match query sourceItemIds.',
         llm_model: 'source-item-silver-v1',
         created_at: new Date().toISOString()
       };
