@@ -89,6 +89,7 @@ async function runCoreSuite() {
   await runTest('search-tune-query-generate-mock', testSearchTuneQueryGenerateMock);
   await runTest('search-tune-run-worker-pool-mock', testSearchTuneRunWorkerPoolMock);
   await runTest('search-tune-run-source-item-mock', testSearchTuneRunSourceItemMock);
+  await runTest('search-tune-edited-source-item-cache', testSearchTuneEditedSourceItemCache);
   await runTest('search-tune-run-label-failure-threshold-mock', testSearchTuneRunLabelFailureThresholdMock);
   await runTest('search-tune-apply-dry-run', testSearchTuneApplyDryRun);
   await runTest('search-tune-run-help', testSearchTuneRunHelp);
@@ -750,6 +751,43 @@ async function testSearchTuneRunWorkerPoolMock() {
     return `${command.prefix} search tune run --application-id app-1 --dataset-id ds-1 --queries ${queriesPath} --json`;
   } finally {
     await new Promise(resolve => server.close(resolve));
+  }
+}
+
+async function testSearchTuneEditedSourceItemCache() {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'viking-acceptance-tune-source-cache-'));
+  const queries = path.join(workspace, 'queries.jsonl');
+  const state = { searchRequests: 0, llmRequests: 0 };
+  const server = await startTuneRunWorkerPoolMockServer(state);
+  try {
+    const evaluate = async (sourceId, outputDir) => {
+      fs.writeFileSync(queries, JSON.stringify({ id: 'shirt', text: 'training shirt', sourceItemIds: [sourceId] }));
+      const { stdout } = await runCli([
+        'search', 'tune', 'run', '--application-id', 'app-1', '--dataset-id', 'ds-1',
+        '--queries', queries, '--top-k', '3', '--max-strategies', '1', '--label-source', 'source-item',
+        '--output-dir', outputDir, '--control-plane-base-url', server.baseUrl, '--data-plane-base-url', server.baseUrl,
+        '--ak', 'ak', '--sk', 'sk', '--json'
+      ]);
+      const payload = JSON.parse(stdout);
+      const { metrics } = JSON.parse(fs.readFileSync(payload.recommendation, 'utf8'));
+      return { mrr: metrics.averageMrrAt10, hits: payload.performance.labelCacheHits };
+    };
+
+    const first = 'training-shirt-item-1';
+    const second = 'training-shirt-item-2';
+    const shared = path.join(workspace, 'shared');
+    assert.equal((await evaluate(first, shared)).mrr, 1);
+    const corrected = await evaluate(second, shared);
+    const fresh = await evaluate(second, path.join(workspace, 'fresh'));
+    assert.equal(fresh.mrr, 0.5);
+    assert.equal(corrected.mrr, fresh.mrr);
+    assert.deepEqual(await evaluate(second, shared), { mrr: 0.5, hits: 3 });
+    assert.equal((await evaluate(first, shared)).mrr, 1);
+    assert.equal(state.llmRequests, 0);
+    return 'Edited reference labels agree with a clean cache, and unchanged reruns still hit the cache';
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(workspace, { recursive: true, force: true });
   }
 }
 
