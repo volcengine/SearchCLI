@@ -195,7 +195,8 @@ export function searchCaseToTuningQuery(searchCase: SearchCase, index: number): 
   return {
     id: searchCase.id ?? `q_${String(index + 1).padStart(4, '0')}`,
     text,
-    intent: searchCase.notes
+    intent: searchCase.notes,
+    sourceItemIds: searchCase.expected_ids
   };
 }
 

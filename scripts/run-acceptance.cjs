@@ -84,6 +84,7 @@ async function runCoreSuite() {
   await runTest('search-tune-help', testSearchTuneHelp);
   await runTest('search-run-requires-scene-help', testSearchRunRequiresSceneHelp);
   await runTest('search-tune-plan', testSearchTunePlan);
+  await runTest('search-tune-plan-csv-labels', testSearchTunePlanCsvLabels);
   await runTest('search-tune-plan-user-queries-default-all', testSearchTunePlanUserQueriesDefaultAll);
   await runTest('search-tune-plan-spa', testSearchTunePlanSpa);
   await runTest('search-tune-query-generate-mock', testSearchTuneQueryGenerateMock);
@@ -444,6 +445,27 @@ async function testSearchRunRequiresSceneHelp() {
   assert.doesNotMatch(stdout, /search run --application-id 123 --query/);
   assert.match(stdout, /search run --application-id 123 --scene-id/);
   return `${command.prefix} search run --help`;
+}
+
+async function testSearchTunePlanCsvLabels() {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'viking-acceptance-tune-csv-'));
+  try {
+    const queries = path.join(workspace, 'queries.csv');
+    fs.writeFileSync(queries, 'row_id,text,context\n' +
+      'catalog-1,wireless headphones,"[[""ITEM001""],[""ITEM003""]]"\n' +
+      'catalog-2,travel backpack,[]\n');
+    const validate = JSON.parse((await runCli(['search', 'tune', 'validate', '--queries', queries, '--json'])).stdout);
+    assert.equal(validate.sourceItemQueryCount, 1);
+    assert.deepEqual(validate.sampleQueries[0].sourceItemIds, ['ITEM001', 'ITEM003']);
+    const plan = JSON.parse((await runCli([
+      'search', 'tune', 'plan', '--application-id', 'app-1', '--dataset-id', 'ds-1', '--queries', queries, '--json'
+    ])).stdout);
+    assert.equal(plan.estimated.sourceItemQueryCount, validate.sourceItemQueryCount);
+    assert.equal(plan.estimated.sourceItemQueryCoverage, 0.5);
+    return 'CSV source-item coverage matches validation; unlabelled queries stay unlabelled';
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
 }
 
 async function testSearchTunePlan() {
