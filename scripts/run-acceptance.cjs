@@ -79,6 +79,7 @@ async function runCoreSuite() {
   await runTest('project-command-removed', testProjectCommandRemoved);
   await runTest('skill-list', testSkillList);
   await runTest('skill-show', testSkillShow);
+  await runTest('skill-line-endings', testSkillLineEndings);
   await runTest('cli-version-check', testCliVersionCheck);
   await runTest('validate-skills-space-path', testValidateSkillsSpacePath);
   await runTest('search-tune-help', testSearchTuneHelp);
@@ -283,6 +284,29 @@ async function testSkillList() {
     'vs-user-onboarding'
   ]);
   return `${command.prefix} skill list --json`;
+}
+
+async function testSkillLineEndings() {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'viking-acceptance-skill-eol-'));
+  try {
+    const name = 'vs-search-tuning';
+    const source = fs.readFileSync(path.join(root, 'skills', name, 'SKILL.md'), 'utf8');
+    const readSkill = async (lineEnding, directory) => {
+      const skillsRoot = path.join(workspace, directory);
+      fs.mkdirSync(path.join(skillsRoot, name), { recursive: true });
+      fs.writeFileSync(path.join(skillsRoot, name, 'SKILL.md'), source.replace(/\r?\n/g, lineEnding));
+      await execFileAsync('node', [path.join(root, 'scripts', 'validate-skills.mjs'), skillsRoot]);
+      const { stdout } = await runCli(['skill', 'show', '--name', name, '--root', skillsRoot, '--json']);
+      const { description, whenToUse, workflow, constraints } = JSON.parse(stdout);
+      return { description, whenToUse, workflow, constraints };
+    };
+    const lf = await readSkill('\n', 'lf');
+    assert.ok(lf.workflow.length > 0 && lf.constraints.length > 0);
+    assert.deepEqual(await readSkill('\r\n', 'crlf'), lf);
+    return 'Standalone validation and parsed skill sections agree for LF and CRLF';
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
 }
 
 async function testSkillShow() {
