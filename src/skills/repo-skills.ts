@@ -269,7 +269,7 @@ export function validateRepoSkills(root = getRepoSkillsRoot()): RepoSkillValidat
 
   for (const dirName of names) {
     const skillFile = path.join(root, dirName, 'SKILL.md');
-    const content = readRepoSkillFile(root, dirName, 'SKILL.md', embedded);
+    const content = readRepoSkillFile(root, dirName, 'SKILL.md', embedded)?.replace(/\r\n/g, '\n');
     if (content === undefined) {
       errors.push(`[${dirName}] missing SKILL.md`);
       continue;
