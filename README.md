@@ -55,6 +55,7 @@ With SearchCLI and its installable `Viking skills`, external agents can onboard 
 - `vs dataset`, `vs app`, and `vs data` for application and dataset management.
 - `vs search run`, `vs recommend run`, and `vs chat run` for runtime verification.
 - `vs search tune query-generate | plan | run | report` for first-version automated text-similarity evaluation and tuning.
+  When an item ID appears more than once in a ranking, only its first occurrence earns relevance credit. Later occurrences still occupy positions in nDCG and precision calculations.
 - Installable `Viking skills` so external agents can use the same workflows.
 
 ## Requirements

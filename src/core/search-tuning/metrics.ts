@@ -30,13 +30,19 @@ export function chooseRecommendedStrategy(metrics: StrategyMetrics[]): string | 
 }
 
 function computeQueryMetrics(ranking: TuningSearchRanking, labels: Map<string, number>): QueryMetrics {
-  const ids = ranking.items.map(item => item.id);
+  // An item can earn relevance once per ranking. Keep duplicate slots in the rank discounts and cutoffs.
+  const seen = new Set<string>();
+  const grades = ranking.items.map(item => {
+    if (seen.has(item.id)) return 0;
+    seen.add(item.id);
+    return labels.get(item.id) ?? 0;
+  });
   return {
     queryId: ranking.queryId,
-    ndcgAt20: ndcgAtK(ids, labels, 20),
-    ndcgAt10: ndcgAtK(ids, labels, 10),
-    mrrAt10: reciprocalRankAtK(ids, labels, 10),
-    precisionAt10: precisionAtK(ids, labels, 10),
+    ndcgAt20: ndcgAtK(grades, labels, 20),
+    ndcgAt10: ndcgAtK(grades, labels, 10),
+    mrrAt10: reciprocalRankAtK(grades, 10),
+    precisionAt10: precisionAtK(grades, 10),
     zeroResult: ranking.items.length === 0,
     latencyMs: ranking.latencyMs
   };
@@ -55,26 +61,26 @@ function buildLabelMap(labels: JudgeLabel[]): Map<string, Map<string, number>> {
   return byQuery;
 }
 
-function ndcgAtK(itemIds: string[], labels: Map<string, number>, k: number): number {
-  const dcg = itemIds.slice(0, k).reduce((sum, itemId, index) => sum + discountedGain(labels.get(itemId) ?? 0, index), 0);
+function ndcgAtK(grades: number[], labels: Map<string, number>, k: number): number {
+  const dcg = grades.slice(0, k).reduce((sum, grade, index) => sum + discountedGain(grade, index), 0);
   const idealGrades = [...labels.values()].sort((left, right) => right - left).slice(0, k);
   const idcg = idealGrades.reduce((sum, grade, index) => sum + discountedGain(grade, index), 0);
   return idcg === 0 ? 0 : dcg / idcg;
 }
 
-function reciprocalRankAtK(itemIds: string[], labels: Map<string, number>, k: number): number {
-  for (let index = 0; index < Math.min(k, itemIds.length); index += 1) {
-    if ((labels.get(itemIds[index]) ?? 0) >= 2) {
+function reciprocalRankAtK(grades: number[], k: number): number {
+  for (let index = 0; index < Math.min(k, grades.length); index += 1) {
+    if (grades[index] >= 2) {
       return 1 / (index + 1);
     }
   }
   return 0;
 }
 
-function precisionAtK(itemIds: string[], labels: Map<string, number>, k: number): number {
-  const topK = itemIds.slice(0, k);
+function precisionAtK(grades: number[], k: number): number {
+  const topK = grades.slice(0, k);
   if (topK.length === 0) return 0;
-  const relevant = topK.filter(itemId => (labels.get(itemId) ?? 0) >= 2).length;
+  const relevant = topK.filter(grade => grade >= 2).length;
   return relevant / topK.length;
 }
 

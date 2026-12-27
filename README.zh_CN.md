@@ -55,6 +55,7 @@ SearchCLI 是 AI Search on Volcengine 的开放 CLI。
 - 使用 `vs app`、`vs dataset`、`vs data` 管理应用和数据集。
 - 使用 `vs search run`、`vs recommend run`、`vs chat run` 做运行时验证。
 - 使用 `vs search tune query-generate | plan | run | report` 做第一版文本相似度自动测评与调优。
+  同一条排序结果中，重复出现的条目 ID 只在首次出现时计入相关性得分，后续重复项仍占用 nDCG 和精确率计算中的排名位置。
 - 通过可安装的 `Viking skills` 让外部 Agent 使用同一套工作流。
 
 ## 环境要求
